@@ -1,0 +1,150 @@
+.avatar-sandbox {
+  min-height: 100svh;
+  padding: 1.25rem 1.5rem 2rem;
+  background: #0b0f14;
+  color: #e8edf5;
+  font-family: system-ui, sans-serif;
+}
+
+.avatar-sandbox__header h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+}
+
+.avatar-sandbox__header p {
+  margin: 0.35rem 0;
+  color: #94a3b8;
+  line-height: 1.5;
+  max-width: 52rem;
+}
+
+.avatar-sandbox__link-hint code {
+  color: #5eead4;
+}
+
+.avatar-sandbox__layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.95fr) minmax(320px, 1.05fr);
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .avatar-sandbox__layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.avatar-sandbox__video-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #243044;
+  background: #000;
+}
+
+.avatar-sandbox__video-wrap--mirror {
+  transform: scaleX(-1);
+}
+
+.avatar-sandbox__video,
+.avatar-sandbox__pose-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.avatar-sandbox__pose-canvas {
+  pointer-events: none;
+}
+
+.avatar-canvas-wrap,
+.avatar-canvas {
+  width: 100%;
+  height: min(62vh, 520px);
+  min-height: 280px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #243044;
+}
+
+.avatar-canvas-fallback {
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  padding: 1.5rem;
+  border-radius: 12px;
+  border: 1px dashed #475569;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.avatar-canvas-fallback__hint {
+  font-size: 0.88rem;
+  margin-top: 0.5rem;
+}
+
+.avatar-status-hud {
+  margin-top: 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid #243044;
+  background: #121820;
+  font-size: 0.88rem;
+}
+
+.avatar-status-hud__title {
+  margin: 0 0 0.65rem;
+  font-weight: 600;
+  color: #5eead4;
+}
+
+.avatar-status-hud__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.75rem;
+}
+
+.avatar-status-hud__list span {
+  color: #94a3b8;
+}
+
+.avatar-status-hud__note,
+.avatar-status-hud__pose {
+  margin: 0.65rem 0 0;
+  color: #94a3b8;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.avatar-sandbox__alert {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fecaca;
+}
+
+.avatar-sandbox__btn {
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.avatar-sandbox__waiting {
+  margin-top: 0.65rem;
+  color: #94a3b8;
+  font-size: 0.88rem;
+}

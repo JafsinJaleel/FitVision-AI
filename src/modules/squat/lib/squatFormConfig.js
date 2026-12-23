@@ -47,7 +47,9 @@ export const DEFAULT_SQUAT_FORM_THRESHOLDS = {
   /** EMA time constant for smoothed form metrics (ms). */
   formMetricTauMs: 120,
   /** Voice: min wait before repeating same issue (ms). */
-  coachMinWaitMs: 4200,
+  coachMinWaitMs: 3200,
+  /** Voice: dwell in movement phase before in-rep form speech (ms); form issue confirm unchanged. */
+  coachRepPhaseDwellMs: 280,
   /** Voice: max spacing for first repeat window (ms). */
   coachMaxWaitMs: 8000,
   /** Extend wait while user appears to be correcting (ms). */

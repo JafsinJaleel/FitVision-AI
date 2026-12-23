@@ -53,25 +53,26 @@ const LANDMARK_NAME_TO_INDEX = Object.fromEntries(
 /** Squat profile: arms forward / raised — we check symmetry, not a single canonical pose. */
 export const FORM_COACHING_LINES = {
   torso_forward_lean:
-    'Your torso is leaning too far forward. Brace your core and keep your chest more upright.',
+    'Keep your chest up and your back neutral.',
   knee_alignment_left:
-    'Left knee is drifting inward. Push the knee out so it tracks over your toes.',
+    'Try to keep your left knee aligned with your toes.',
   knee_alignment_right:
-    'Right knee is drifting inward. Push the knee out so it tracks over your toes.',
-  depth_shallow: 'Go a bit lower at the bottom of the squat if you can, keeping your heels down.',
+    'Try to keep your right knee aligned with your toes.',
+  depth_shallow: 'Go a little deeper if you can, keeping your heels down.',
   heel_lift_left: 'Keep both heels on the ground.',
   heel_lift_right: 'Keep both heels on the ground.',
-  movement_unstable: 'Slow down and control your movement.',
-  knee_asymmetry: 'Try to distribute your weight evenly.',
-  stance_too_narrow: 'Move your feet slightly farther apart.',
-  stance_too_wide: 'Bring your feet a little closer.',
+  movement_unstable: 'Slow down and control the movement.',
+  knee_asymmetry: 'Try to balance your weight evenly.',
+  stance_too_narrow:
+    'Your feet are too close together. Adjust your stance.',
+  stance_too_wide: 'Your feet are a bit wide. Bring them slightly closer.',
   arms_asymmetry: 'Keep both arms balanced.',
-  arms_not_visible: 'Keep your hands in the selected position — stay in frame.',
-  weight_shift: 'Try to distribute your weight evenly.',
+  arms_not_visible: 'Keep your arms visible so I can see your form.',
+  weight_shift: 'Center your weight between both legs.',
   camera_shoulders:
-    'Adjust the camera so both shoulders are visible. Step back until your full body is in frame.',
+    'I cannot clearly see your shoulders. Step back until your upper body is in frame.',
   camera_angle_unclear:
-    'Your camera angle is unclear. Face the camera or stand at a slight angle with your whole body visible.',
+    'I cannot clearly see your full body. Please move back slightly and face the camera.',
   camera_angle_front:
     'Face the camera squarely so we can check knee alignment and depth.',
   camera_angle_side:

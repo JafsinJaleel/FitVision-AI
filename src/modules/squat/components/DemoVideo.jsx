@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const DEFAULT_ERROR_MESSAGE =
   'The squat demonstration video could not be loaded. Confirm that public/media/squat-demo.mp4 exists and refresh the page.'
@@ -7,6 +7,40 @@ function DemoVideo({ src, onComplete }) {
   const videoRef = useRef(null)
   const [hasError, setHasError] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [soundOn, setSoundOn] = useState(false)
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false)
+
+  const tryPlay = useCallback(async (preferSound) => {
+    const video = videoRef.current
+    if (!video) {
+      return
+    }
+    video.muted = !preferSound
+    try {
+      await video.play()
+      setIsPlaying(true)
+      setAutoplayBlocked(false)
+      if (preferSound) {
+        setSoundOn(true)
+      }
+    } catch {
+      video.muted = true
+      setSoundOn(false)
+      setAutoplayBlocked(true)
+      try {
+        await video.play()
+        setIsPlaying(true)
+      } catch {
+        window.setTimeout(() => {
+          const retry = videoRef.current
+          if (retry) {
+            retry.muted = true
+            void retry.play().then(() => setIsPlaying(true))
+          }
+        }, 300)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const video = videoRef.current
@@ -15,27 +49,18 @@ function DemoVideo({ src, onComplete }) {
     }
 
     video.muted = true
-    const tryPlay = () => {
-      const playPromise = video.play()
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise
-          .then(() => setIsPlaying(true))
-          .catch(() => {
-            window.setTimeout(tryPlay, 300)
-          })
-      }
-    }
-
     if (video.readyState >= 2) {
-      tryPlay()
+      void tryPlay(false)
     } else {
-      video.addEventListener('loadeddata', tryPlay, { once: true })
+      const onReady = () => {
+        void tryPlay(false)
+      }
+      video.addEventListener('loadeddata', onReady, { once: true })
+      return () => video.removeEventListener('loadeddata', onReady)
     }
 
-    return () => {
-      video.removeEventListener('loadeddata', tryPlay)
-    }
-  }, [hasError, src])
+    return undefined
+  }, [hasError, src, tryPlay])
 
   const handleError = () => {
     setHasError(true)
@@ -46,14 +71,19 @@ function DemoVideo({ src, onComplete }) {
     onComplete?.()
   }
 
-  const handleUnmute = () => {
+  const toggleSound = useCallback(() => {
     const video = videoRef.current
     if (!video) {
       return
     }
+    if (soundOn) {
+      video.muted = true
+      setSoundOn(false)
+      return
+    }
     video.muted = false
-    void video.play()
-  }
+    void tryPlay(true)
+  }, [soundOn, tryPlay])
 
   if (hasError) {
     return (
@@ -71,6 +101,9 @@ function DemoVideo({ src, onComplete }) {
     <div className="demo-video">
       <p className="demo-video__badge" role="status" aria-live="polite">
         {isPlaying ? 'Playing demonstration…' : 'Loading video…'}
+        {' · '}
+        Sound: {soundOn ? 'on' : 'off'}
+        {autoplayBlocked && !soundOn ? ' (tap sound control to unmute)' : ''}
       </p>
       <video
         ref={videoRef}
@@ -86,8 +119,13 @@ function DemoVideo({ src, onComplete }) {
       >
         Your browser does not support HTML video playback.
       </video>
-      <button type="button" className="demo-video__unmute btn btn--ghost" onClick={handleUnmute}>
-        Turn sound on
+      <button
+        type="button"
+        className="demo-video__unmute btn btn--ghost"
+        onClick={toggleSound}
+        aria-pressed={soundOn}
+      >
+        {soundOn ? 'Turn sound off' : 'Turn sound on'}
       </button>
     </div>
   )

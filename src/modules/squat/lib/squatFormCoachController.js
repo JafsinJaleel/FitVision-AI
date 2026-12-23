@@ -6,6 +6,7 @@
 
 import { DEFAULT_SQUAT_FORM_THRESHOLDS } from './squatFormConfig.js'
 import { FORM_COACHING_LINES } from './squatFormAnalyzer.js'
+import { pickCoachingMessage, validPhasesForIssue } from './squatPhaseVoice.js'
 
 /** Higher number = speak first. */
 export const ISSUE_SPEECH_PRIORITY = {
@@ -31,7 +32,7 @@ export const ISSUE_SPEECH_PRIORITY = {
   movement_unstable: 45,
 }
 
-const IMPROVED_LINE = "Good, that's better."
+const IMPROVED_LINE = "Good. That's better."
 
 /**
  * @typedef {import('./squatFormAnalyzer.js').FormIssue} FormIssue
@@ -105,8 +106,9 @@ export function createFormCoachController(thresholdOverrides = {}) {
    *   confirmedIssues: FormIssue[],
    *   issueImproving?: boolean,
    *   movementPhase?: string,
+   *   allowPosturePraise?: boolean,
    * }} input
-   * @returns {{ type: 'correction'|'praise'|'silence', issueId?: string, message?: string, priority?: boolean }|null}
+   * @returns {{ type: 'correction'|'praise'|'silence', issueId?: string, message?: string, priority?: boolean, validPhases?: string[]|null, shortCue?: boolean }|null}
    */
   function tick(input) {
     const {
@@ -116,6 +118,7 @@ export function createFormCoachController(thresholdOverrides = {}) {
       confirmedIssues,
       issueImproving = false,
       movementPhase = 'standing',
+      allowPosturePraise = true,
     } = input
 
     if (!coachingAllowed || !trackingAdequate) {
@@ -134,8 +137,14 @@ export function createFormCoachController(thresholdOverrides = {}) {
         activeIssueId = null
         repeatCount = 0
         wasCorrecting = false
-        if (prev !== 'posture_good') {
-          return { type: 'praise', issueId: prev, message: IMPROVED_LINE, priority: false }
+        if (prev !== 'posture_good' && allowPosturePraise) {
+          return {
+            type: 'praise',
+            issueId: prev,
+            message: IMPROVED_LINE,
+            priority: false,
+            shortCue: true,
+          }
         }
       }
       return null
@@ -146,16 +155,31 @@ export function createFormCoachController(thresholdOverrides = {}) {
       waitUntilMs = timestampMs + correctGraceMs
     }
 
-    const message = FORM_COACHING_LINES[top.issueId] ?? top.correctionText
-    if (!message) {
+    const fullMessage = FORM_COACHING_LINES[top.issueId] ?? top.correctionText
+    if (!fullMessage) {
       return null
     }
+    const message = pickCoachingMessage(
+      top.issueId,
+      movementPhase,
+      fullMessage,
+      repActive,
+    )
+    const validPhases = validPhasesForIssue(top.issueId, repActive)
+    const shortCue = repActive && message.length <= 44
 
     if (activeIssueId !== top.issueId) {
       activeIssueId = top.issueId
       repeatCount = 0
-      waitUntilMs = timestampMs + minWaitMs * 0.45
-      return { type: 'correction', issueId: top.issueId, message, priority: true }
+      waitUntilMs = timestampMs + minWaitMs * 0.32
+      return {
+        type: 'correction',
+        issueId: top.issueId,
+        message,
+        priority: true,
+        validPhases,
+        shortCue,
+      }
     }
 
     if (timestampMs < waitUntilMs) {
@@ -172,7 +196,14 @@ export function createFormCoachController(thresholdOverrides = {}) {
 
     repeatCount += 1
     waitUntilMs = timestampMs + minWaitMs
-    return { type: 'correction', issueId: top.issueId, message, priority: true }
+    return {
+      type: 'correction',
+      issueId: top.issueId,
+      message,
+      priority: true,
+      validPhases,
+      shortCue,
+    }
   }
 
   function shouldAllowBreathing() {

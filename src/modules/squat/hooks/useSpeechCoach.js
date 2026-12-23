@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { pickCoachVoice, preloadCoachVoices } from '../lib/speechSynthesisCoach.js'
+import { preloadCoachVoices, SPEECH_PRIORITY } from '../lib/speechSynthesisCoach.js'
 
 const PROMPTS = {
   ask_understood: 'Hi! Have you understood the squat demonstration?',
@@ -19,7 +19,7 @@ export const STEPS = {
   camera_prep: 'camera_prep',
 }
 
-const POST_SPEECH_LISTEN_DELAY_MS = 80
+const POST_SPEECH_LISTEN_DELAY_MS = 420
 
 function getSpeechRecognition() {
   if (typeof window === 'undefined') {
@@ -77,18 +77,56 @@ function describeSpeechError(error) {
   }
 }
 
-export function classifySpokenAnswer(text) {
+/**
+ * @param {string|null|undefined} text
+ * @param {string|null} [step]
+ */
+export function classifySpokenAnswer(text, step = null) {
   if (!text || typeof text !== 'string') {
     return null
   }
   const normalized = text.toLowerCase().trim()
   const yes =
-    /\b(yes|yeah|yep|yup|sure|ok|okay|correct|understood|i understand|i do|ready|let's go|lets go)\b/.test(
-      normalized,
-    )
+    /\b(yes|yeah|yep|yup|sure|ok|okay|correct|i do)\b/.test(normalized)
   const no = /\b(no|nope|not yet|not really|don't|do not|didn't|negative)\b/.test(
     normalized,
   )
+
+  if (step === STEPS.ask_understood) {
+    const understood =
+      /\b(understood|understand|got it|makes sense|clear|i see)\b/.test(normalized) || yes
+    if (understood && !no) {
+      return 'yes'
+    }
+    if (no && !understood) {
+      return 'no'
+    }
+    return null
+  }
+
+  if (step === STEPS.ask_ready || step === STEPS.ask_workout) {
+    const ready =
+      /\b(ready|let's go|lets go|let's start|lets start|begin|start now)\b/.test(normalized) ||
+      yes
+    if (ready && !no) {
+      return 'yes'
+    }
+    if (no && !ready) {
+      return 'no'
+    }
+    return null
+  }
+
+  if (step === STEPS.ask_replay) {
+    if (yes && !no) {
+      return 'yes'
+    }
+    if (no && !yes) {
+      return 'no'
+    }
+    return null
+  }
+
   if (yes && !no) {
     return 'yes'
   }
@@ -107,7 +145,11 @@ function stepExpectsAnswer(step) {
   )
 }
 
-export function useSpeechCoach({ onRequestReplay, active }) {
+/**
+ * @param {object} params
+ * @param {import('react').RefObject<import('../lib/speechSynthesisCoach.js').ReturnType<import('../lib/speechSynthesisCoach.js').createSpeechQueue>|null>} params.speechQueueRef
+ */
+export function useSpeechCoach({ onRequestReplay, active, speechQueueRef }) {
   const [step, setStep] = useState(STEPS.ask_understood)
   const [displayPrompt, setDisplayPrompt] = useState('')
   const [assistantStatus, setAssistantStatus] = useState('idle')
@@ -128,12 +170,11 @@ export function useSpeechCoach({ onRequestReplay, active }) {
   const applyYesRef = useRef(() => {})
   const applyNoRef = useRef(() => {})
 
-  const utteranceRef = useRef(null)
   const speechGenerationRef = useRef(0)
-  const intentionalCancelRef = useRef(false)
   const speechChainRef = useRef(Promise.resolve())
   const lastSpokenTextRef = useRef('')
   const lastSpeakOptionsRef = useRef(null)
+  const unclearStreakRef = useRef(0)
 
   const recognitionSupported = Boolean(getSpeechRecognition())
   const synthesisApiAvailable = Boolean(getSynthesis())
@@ -157,16 +198,11 @@ export function useSpeechCoach({ onRequestReplay, active }) {
     }
   }, [])
 
-  const invalidateSpeech = useCallback((intentional) => {
-    intentionalCancelRef.current = intentional
+  const invalidateSpeech = useCallback(() => {
     speechGenerationRef.current += 1
     speakingRef.current = false
-    utteranceRef.current = null
-    const synthesis = getSynthesis()
-    if (synthesis?.speaking || synthesis?.pending) {
-      synthesis.cancel()
-    }
-  }, [])
+    speechQueueRef?.current?.cancelOwner('assistant')
+  }, [speechQueueRef])
 
   const runSpeech = useCallback(
     (text, { onComplete, setStepOnComplete } = {}) => {
@@ -185,8 +221,8 @@ export function useSpeechCoach({ onRequestReplay, active }) {
         lastSpokenTextRef.current = text
         lastSpeakOptionsRef.current = { onComplete, setStepOnComplete }
 
-        const synthesis = getSynthesis()
-        if (!synthesis) {
+        const speechQueue = speechQueueRef?.current
+        if (!speechQueue || !synthesisApiAvailable) {
           setPlaybackStatus('unsupported')
           setPlaybackDetail('api_unavailable')
           setAssistantStatus('idle')
@@ -202,136 +238,68 @@ export function useSpeechCoach({ onRequestReplay, active }) {
         setAssistantStatus('speaking')
         setPlaybackStatus('initializing')
 
-        const voices = await preloadCoachVoices(350)
+        await preloadCoachVoices(350)
         if (!mountedRef.current || generation !== speechGenerationRef.current) {
           return
         }
 
-        const voice = pickCoachVoice(voices)
-        if (!voice) {
-          speakingRef.current = false
+        setPlaybackStatus('speaking')
+        setPlaybackDetail('playing')
+
+        const utteranceGeneration = generation
+        const result = await speechQueue.enqueueAsync(text, {
+          category: 'assistant',
+          owner: 'assistant',
+          issueId: `assistant_${utteranceGeneration}`,
+          priorityLevel: SPEECH_PRIORITY.assistant,
+        })
+
+        if (!mountedRef.current || utteranceGeneration !== speechGenerationRef.current) {
+          return
+        }
+
+        speakingRef.current = false
+
+        if (!result.ok && result.reason === 'cancelled') {
+          setPlaybackStatus('idle')
+          setPlaybackDetail('cancelled_intentional')
           setAssistantStatus('idle')
-          setPlaybackStatus('failed')
-          setPlaybackDetail('no_available_voice')
-          setErrorMessage(
-            'No speech voice is available yet. Tap “Retry speech” or use the on-screen buttons.',
+          return
+        }
+
+        if (!result.ok && result.reason !== 'completed') {
+          const described = describeSpeechError(
+            result.reason === 'error' ? undefined : result.reason,
           )
-          setCanRetrySpeech(true)
+          setPlaybackStatus('failed')
+          setPlaybackDetail(described.code)
+          setAssistantStatus('idle')
+          if (described.message) {
+            setErrorMessage(described.message)
+            setCanRetrySpeech(true)
+          }
           onComplete?.()
           return
         }
 
-        if (synthesis.speaking || synthesis.pending) {
-          intentionalCancelRef.current = true
-          synthesis.cancel()
-          await new Promise((resolve) => window.setTimeout(resolve, 50))
-          if (!mountedRef.current || generation !== speechGenerationRef.current) {
-            return
-          }
+        setPlaybackStatus('idle')
+        setPlaybackDetail('completed')
+        if (setStepOnComplete) {
+          stepRef.current = setStepOnComplete
+          setStep(setStepOnComplete)
         }
-
-        intentionalCancelRef.current = false
-        setPlaybackStatus('speaking')
-
-        const utterance = new SpeechSynthesisUtterance(text)
-        utterance.lang = voice.lang || 'en-IN'
-        utterance.voice = voice
-        utterance.rate = 0.9
-        utterance.pitch = 1.12
-        utteranceRef.current = utterance
-
-        await new Promise((resolve) => {
-          const complete = (result) => {
-            utterance.onstart = null
-            utterance.onend = null
-            utterance.onerror = null
-            resolve(result)
-          }
-
-          utterance.onstart = () => {
-            if (generation !== speechGenerationRef.current || !mountedRef.current) {
-              return
-            }
-            setPlaybackStatus('speaking')
-            setPlaybackDetail('playing')
-          }
-
-          utterance.onend = () => {
-            if (generation !== speechGenerationRef.current || !mountedRef.current) {
-              complete({ ok: false, reason: 'stale' })
-              return
-            }
-            speakingRef.current = false
-            utteranceRef.current = null
-            setPlaybackStatus('idle')
-            setPlaybackDetail('completed')
-            if (setStepOnComplete) {
-              stepRef.current = setStepOnComplete
-              setStep(setStepOnComplete)
-            }
-            if (stepRef.current === STEPS.camera_prep) {
-              setAssistantStatus('done')
-            } else {
-              setAssistantStatus('idle')
-            }
-            onComplete?.()
-            complete({ ok: true })
-          }
-
-          utterance.onerror = (event) => {
-            if (generation !== speechGenerationRef.current || !mountedRef.current) {
-              complete({ ok: false, reason: 'stale' })
-              return
-            }
-
-            speakingRef.current = false
-            utteranceRef.current = null
-
-            const intentional = intentionalCancelRef.current
-            intentionalCancelRef.current = false
-            const described = describeSpeechError(event.error)
-
-            if (intentional && described.code === 'utterance_cancelled') {
-              setPlaybackStatus('idle')
-              setPlaybackDetail('cancelled_intentional')
-              setAssistantStatus('idle')
-              complete({ ok: false, reason: 'cancelled' })
-              return
-            }
-
-            setPlaybackStatus('failed')
-            setPlaybackDetail(described.code)
-            setAssistantStatus('idle')
-            if (described.message) {
-              setErrorMessage(described.message)
-              setCanRetrySpeech(true)
-            }
-            onComplete?.()
-            complete({ ok: false, reason: event.error })
-          }
-
-          try {
-            synthesis.speak(utterance)
-            if (synthesis.paused) {
-              synthesis.resume()
-            }
-          } catch {
-            speakingRef.current = false
-            setPlaybackStatus('failed')
-            setPlaybackDetail('speak_throw')
-            setAssistantStatus('idle')
-            setErrorMessage('Could not start speech playback. Tap “Retry speech”.')
-            setCanRetrySpeech(true)
-            onComplete?.()
-            complete({ ok: false, reason: 'throw' })
-          }
-        })
+        if (stepRef.current === STEPS.camera_prep) {
+          setAssistantStatus('done')
+        } else {
+          setAssistantStatus('idle')
+        }
+        onComplete?.()
       }
 
       speechChainRef.current = speechChainRef.current.then(run, run)
       return speechChainRef.current
     },
-    [stopListening],
+    [speechQueueRef, stopListening, synthesisApiAvailable],
   )
 
   const transitionWithSpeech = useCallback(
@@ -397,22 +365,32 @@ export function useSpeechCoach({ onRequestReplay, active }) {
   const processTranscript = useCallback((transcript) => {
     setLastHeard(transcript)
     setAssistantStatus('processing')
-    const answer = classifySpokenAnswer(transcript)
+    const answer = classifySpokenAnswer(transcript, stepRef.current)
     if (answer === 'yes') {
+      unclearStreakRef.current = 0
       applyYesRef.current()
       return
     }
     if (answer === 'no') {
+      unclearStreakRef.current = 0
       applyNoRef.current()
       return
     }
+    unclearStreakRef.current += 1
     setAssistantStatus('idle')
-    setListenHint('I did not catch yes or no. Please use the buttons.')
+    setListenHint(
+      unclearStreakRef.current >= 2
+        ? 'Please tap Yes or No to continue.'
+        : 'I did not catch yes or no. Please use the buttons or try again.',
+    )
   }, [])
 
   const startListeningSession = useCallback(
     ({ pushToTalk = false } = {}) => {
       if (!mountedRef.current || speakingRef.current || listeningRef.current) {
+        return
+      }
+      if (speechQueueRef?.current?.isSpeaking?.()) {
         return
       }
       if (!recognitionSupported) {
@@ -451,7 +429,7 @@ export function useSpeechCoach({ onRequestReplay, active }) {
           if (!transcript) {
             continue
           }
-          const answer = classifySpokenAnswer(transcript)
+          const answer = classifySpokenAnswer(transcript, stepRef.current)
           if (result.isFinal || answer) {
             stopListening()
             listenAttemptedRef.current = false
@@ -497,7 +475,7 @@ export function useSpeechCoach({ onRequestReplay, active }) {
         setListenHint('Could not start listening. Use the buttons below.')
       }
     },
-    [processTranscript, recognitionSupported, stopListening],
+    [processTranscript, recognitionSupported, speechQueueRef, stopListening],
   )
 
   const startListening = useCallback(() => {
@@ -521,7 +499,7 @@ export function useSpeechCoach({ onRequestReplay, active }) {
     transitionWithSpeech(PROMPTS.ask_understood, STEPS.ask_understood)
 
     return () => {
-      invalidateSpeech(true)
+      invalidateSpeech()
     }
   }, [active, invalidateSpeech, transitionWithSpeech])
 
@@ -534,10 +512,13 @@ export function useSpeechCoach({ onRequestReplay, active }) {
     }
     listenAttemptedRef.current = false
     const timer = window.setTimeout(() => {
+      if (speechQueueRef?.current?.isSpeaking?.()) {
+        return
+      }
       startListening()
     }, POST_SPEECH_LISTEN_DELAY_MS)
     return () => window.clearTimeout(timer)
-  }, [active, assistantStatus, displayPrompt, startListening, step])
+  }, [active, assistantStatus, displayPrompt, speechQueueRef, startListening, step])
 
   const answerYes = useCallback(() => {
     stopListening()
@@ -570,7 +551,7 @@ export function useSpeechCoach({ onRequestReplay, active }) {
     return () => {
       mountedRef.current = false
       stopListening()
-      invalidateSpeech(true)
+      invalidateSpeech()
     }
   }, [invalidateSpeech, stopListening])
 

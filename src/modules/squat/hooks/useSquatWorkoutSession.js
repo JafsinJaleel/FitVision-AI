@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   analyzeSquatFormForRep,
-  FORM_COACHING_LINES,
   summarizePracticeAssessment,
 } from '../lib/squatFormAnalyzer.js'
 import {
@@ -45,9 +44,11 @@ export function useSquatWorkoutSession(planOverrides = {}) {
   const practiceReportsRef = useRef([])
   const setCompletionLatchRef = useRef(false)
   const lastActivityMsRef = useRef(0)
+  const activityStateRef = useRef('idle')
   const movementBridgeRef = useRef(null)
   const calibrationTimerRef = useRef(null)
   const runtimeRef = useRef({})
+  const handleFsmRepRef = useRef(/** @type {(snapshot: object, classification?: object) => void} */ (() => {}))
 
   if (movementBridgeRef.current === null) {
     movementBridgeRef.current = createSquatMovementEventBridge()
@@ -96,6 +97,9 @@ export function useSquatWorkoutSession(planOverrides = {}) {
           lastActivityMsRef.current = performance.now()
         }
       },
+      onValidatedSquatRep: ({ snapshot, classification }) => {
+        handleFsmRepRef.current(snapshot, classification)
+      },
     })
   }, [])
 
@@ -128,6 +132,7 @@ export function useSquatWorkoutSession(planOverrides = {}) {
       movementPhase,
       repsPerSet: plan.repsPerSet,
       lastActivityMsRef,
+      activityStateRef,
     }
   }, [
     currentSet,
@@ -144,46 +149,19 @@ export function useSquatWorkoutSession(planOverrides = {}) {
     workoutPhase,
   ])
 
-  const speakFormTipFromRep = useCallback((form) => {
-    const bridge = movementBridgeRef.current
-    if (!bridge) {
-      return
-    }
-    if (form.cameraRepositionNeeded && form.summary) {
-      bridge.emitFormCorrection?.({
-        issueId: 'camera_position',
-        message: form.summary,
-        priority: true,
-      })
-      return
-    }
-    const top = form.issues?.[0]
-    if (!top) {
-      if (!form.depthReached && form.trackingAdequate) {
-        bridge.emitFormCorrection?.({
-          issueId: 'depth_shallow',
-          message: FORM_COACHING_LINES.depth_shallow,
-          priority: true,
-        })
+  const handleFsmRep = useCallback((snapshot, exerciseClassification) => {
+      if (!exerciseClassification?.allowRepCount) {
+        return
       }
-      return
-    }
-    const issueId = top.issueId ?? top.id
-    const message =
-      top.correctionText ?? top.correction ?? FORM_COACHING_LINES[issueId]
-    if (message) {
-      bridge.emitFormCorrection?.({
-        issueId: issueId ?? 'form_tip',
-        message,
-        priority: true,
-      })
-    }
-  }, [])
-
-  const handleFsmRep = useCallback((snapshot) => {
       const runtime = runtimeRef.current
       if (!runtime.workoutActive || runtime.ended || runtime.paused) {
         return
+      }
+
+      const depthFlags = exerciseClassification.depthFlags ?? {}
+      const validationMeta = {
+        exerciseValidated: true,
+        depthAchieved: Boolean(depthFlags.depthAchieved || depthFlags.hipDepthAchieved),
       }
       if (runtime.workoutPhase === 'rest' || runtime.workoutPhase === 'completed') {
         return
@@ -199,14 +177,13 @@ export function useSquatWorkoutSession(planOverrides = {}) {
         if (practiceCountRef.current >= runtime.plan.practiceReps) {
           return
         }
-        const validation = validatePracticeRep(form)
+        const validation = validatePracticeRep(form, validationMeta)
         if (!validation.accepted) {
           setLastRepVerdict({ type: 'rejected', message: validation.message })
           movementBridgeRef.current?.emitRepRejected({
             message: validation.message,
             code: validation.code,
           })
-          speakFormTipFromRep(form)
           return
         }
 
@@ -215,7 +192,11 @@ export function useSquatWorkoutSession(planOverrides = {}) {
         setPracticeReps(practiceCountRef.current)
         setLastRepVerdict({ type: 'accepted', message: validation.message })
         lastActivityMsRef.current = performance.now()
-        speakFormTipFromRep(form)
+        movementBridgeRef.current?.emitRepRegistered({
+          official: false,
+          setReps: practiceCountRef.current,
+          totalReps: practiceCountRef.current,
+        })
 
         if (practiceCountRef.current >= runtime.plan.practiceReps) {
           const assessment = summarizePracticeAssessment(practiceReportsRef.current)
@@ -238,14 +219,13 @@ export function useSquatWorkoutSession(planOverrides = {}) {
         return
       }
 
-      const validation = validateOfficialRep(form, { fsmDepthAchieved: true })
+      const validation = validateOfficialRep(form, validationMeta)
       if (!validation.accepted) {
         setLastRepVerdict({ type: 'rejected', message: validation.message })
         movementBridgeRef.current?.emitRepRejected({
           message: validation.message,
           code: validation.code,
         })
-        speakFormTipFromRep(form)
         return
       }
 
@@ -268,7 +248,11 @@ export function useSquatWorkoutSession(planOverrides = {}) {
           finishSet()
         }
       }
-    }, [completeWorkout, emitPhase, finishSet, speakFormTipFromRep])
+    }, [completeWorkout, emitPhase, finishSet])
+
+  useEffect(() => {
+    handleFsmRepRef.current = handleFsmRep
+  }, [handleFsmRep])
 
   const { elapsedLabel, reset: resetTimer } = useWorkoutTimer({
     running: workoutActive && !ended,
@@ -335,6 +319,7 @@ export function useSquatWorkoutSession(planOverrides = {}) {
     emitPhase('practice')
     resetTimer()
     setRepEngineResetKey((key) => key + 1)
+    activityStateRef.current = 'idle'
     if (calibrationTimerRef.current != null) {
       window.clearTimeout(calibrationTimerRef.current)
       calibrationTimerRef.current = null
@@ -366,6 +351,7 @@ export function useSquatWorkoutSession(planOverrides = {}) {
     repEngineResetKey,
     plan,
     lastActivityMsRef,
+    activityStateRef,
     handleFsmRep,
     getMovementBridge: () => movementBridgeRef.current,
     beginWorkout,

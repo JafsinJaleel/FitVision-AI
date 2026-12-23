@@ -5,9 +5,10 @@ import { useSquatWorkoutSession } from '../hooks/useSquatWorkoutSession.js'
 import { useWorkoutCountdown } from '../hooks/useWorkoutCountdown.js'
 import { useSquatRepAnalyzer } from '../hooks/useSquatRepAnalyzer.js'
 import { useWorkoutVoiceCoach } from '../hooks/useWorkoutVoiceCoach.js'
-import { useSetInactivityCoach } from '../hooks/useSetInactivityCoach.js'
+import { useActivityVoiceCoach } from '../hooks/useActivityVoiceCoach.js'
 import PoseCameraView from './PoseCameraView.jsx'
 import WorkoutDashboard from './WorkoutDashboard.jsx'
+import SquatDevDiagnosticsPanel from './SquatDevDiagnosticsPanel.jsx'
 
 const POSITION_HOLD_MS = 650
 
@@ -24,7 +25,7 @@ function cameraStatusLabel(status) {
   return 'Camera: stopped'
 }
 
-function CameraSetup({ onBack }) {
+function CameraSetup({ onBack, speechQueueRef }) {
   const {
     videoRef,
     status: cameraStatus,
@@ -40,6 +41,7 @@ function CameraSetup({ onBack }) {
   const squatSnapshotLinkRef = useRef(null)
   const formOverlayRef = useRef({ issueIndices: new Set(), formOk: true, diagnostics: null })
   const repDiagnosticsRef = useRef(null)
+  const analyzerDiagnosticRef = useRef(null)
   const workoutTrackingHealthyRef = useRef(false)
   const poseControlsRef = useRef(null)
   const readySinceRef = useRef(null)
@@ -50,6 +52,7 @@ function CameraSetup({ onBack }) {
   const [poseStatus, setPoseStatus] = useState({
     bodyStatusKey: 'position',
     bodyStatusMessage: BODY_STATUS.position,
+    selectionStatusKey: 'no_suitable_central_person',
     selectionStatusMessage: '',
     modelStatus: 'idle',
   })
@@ -71,7 +74,15 @@ function CameraSetup({ onBack }) {
     enabled: session.workoutActive && !session.ended,
     movementBridge,
     sessionRef,
+    speechQueueRef,
   })
+
+  useEffect(() => {
+    const queue = speechQueueRef?.current
+    return () => {
+      queue?.cancelOwner('workout')
+    }
+  }, [speechQueueRef])
 
   const handleCountdownComplete = useCallback(() => {
     setCountdownNotice('')
@@ -117,7 +128,21 @@ function CameraSetup({ onBack }) {
     repDiagnosticsRef,
     sessionRef,
     workoutTrackingHealthyRef,
+    analyzerDiagnosticRef: import.meta.env.DEV ? analyzerDiagnosticRef : undefined,
   })
+
+  const devDiagSources = useMemo(
+    () => ({
+      trackingHealthRef,
+      workoutTrackingHealthyRef,
+      poseStatus,
+      analyzerDiagnosticRef,
+      sessionRef,
+      lastRepVerdict: session.lastRepVerdict,
+      speechQueueRef,
+    }),
+    [poseStatus, session.lastRepVerdict, speechQueueRef],
+  )
 
   useEffect(() => {
     if (!import.meta.env.DEV) {
@@ -137,10 +162,11 @@ function CameraSetup({ onBack }) {
     return () => window.clearInterval(id)
   }, [])
 
-  useSetInactivityCoach({
+  useActivityVoiceCoach({
     enabled: session.workoutActive && !session.paused && !session.ended,
     sessionRef,
     speak: speakWorkout,
+    speechQueueRef,
   })
 
   const stopMedia = useCallback(() => {
@@ -300,6 +326,10 @@ function CameraSetup({ onBack }) {
         <p className="camera-setup__position-hint" role="status">
           {positioningHint}
         </p>
+      )}
+
+      {import.meta.env.DEV && (
+        <SquatDevDiagnosticsPanel sources={devDiagSources} />
       )}
 
       <div className={`workout-layout${showDashboard ? ' workout-layout--with-dashboard' : ''}`}>

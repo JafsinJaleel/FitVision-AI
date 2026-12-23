@@ -29,9 +29,10 @@ export function createSquatRepCounterState() {
  * @property {(payload: { official: boolean, setReps?: number, totalReps?: number }) => void} [onRepRegistered]
  * @property {(payload: { message: string, code?: string }) => void} [onRepRejected]
  * @property {(payload: { message: string }) => void} [onFormFeedback]
- * @property {(payload: { issueId: string, message: string, priority?: boolean }) => void} [onFormCorrection]
+ * @property {(payload: { issueId: string, message: string, priority?: boolean, validPhases?: string[]|null, shortCue?: boolean, movementPhase?: string }) => void} [onFormCorrection]
  * @property {(phase: string) => void} [onWorkoutPhaseChange]
  * @property {(cue: { inhale?: boolean, exhale?: boolean, text?: string }) => void} [onBreathingCue]
+ * @property {(payload: { snapshot: import('./squatLandmarks.js').SquatLandmarkSnapshot, classification: import('../exerciseValidation/lib/squatIntentClassifier.js').SquatClassificationResult }) => void} [onValidatedSquatRep]
  */
 
 /**
@@ -63,6 +64,9 @@ export function createSquatMovementEventBridge(listeners = {}) {
     /** @param {{ inhale?: boolean, exhale?: boolean, text?: string }} cue */
     emitBreathingCue(cue) {
       listeners.onBreathingCue?.(cue)
+    },
+    emitValidatedSquatRep(payload) {
+      listeners.onValidatedSquatRep?.(payload)
     },
     register(next) {
       for (const [key, fn] of Object.entries(next)) {

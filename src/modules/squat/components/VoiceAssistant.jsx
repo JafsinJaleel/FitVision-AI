@@ -89,8 +89,8 @@ function micLabel(micStatus, recognitionSupported) {
   return 'Microphone: idle'
 }
 
-function VoiceAssistant({ active, onRequestReplay, onBack, onEnterCameraSetup }) {
-  const coach = useSpeechCoach({ active, onRequestReplay })
+function VoiceAssistant({ active, speechQueueRef, onRequestReplay, onBack, onEnterCameraSetup }) {
+  const coach = useSpeechCoach({ active, speechQueueRef, onRequestReplay })
 
   const {
     displayPrompt,

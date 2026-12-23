@@ -1,4 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createSpeechQueue, preloadCoachVoices } from './lib/speechSynthesisCoach.js'
+import { mergeSpeechQueueOptions } from './lib/speechVoiceConfig.js'
 import DemoVideo from './components/DemoVideo.jsx'
 import ExerciseSelect from './components/ExerciseSelect.jsx'
 import CameraSetup from './components/CameraSetup.jsx'
@@ -19,6 +21,27 @@ function SquatWorkoutPage() {
   const [activeNav] = useState('workouts')
   const [demoReplayKey, setDemoReplayKey] = useState(0)
   const [voiceSessionKey, setVoiceSessionKey] = useState(0)
+
+  const speechQueueRef = useRef(null)
+  if (speechQueueRef.current === null) {
+    speechQueueRef.current = createSpeechQueue(mergeSpeechQueueOptions())
+  }
+
+  useEffect(() => {
+    void preloadCoachVoices()
+  }, [])
+
+  useEffect(() => {
+    const queue = speechQueueRef.current
+    if (!queue) {
+      return
+    }
+    if (stage === 'camera-setup') {
+      queue.cancelOwner('assistant')
+    } else if (stage === 'voice-assistant') {
+      queue.cancelOwner('workout')
+    }
+  }, [stage])
 
   const handleStart = () => {
     if (selectedExerciseId === 'squat') {
@@ -159,6 +182,7 @@ function SquatWorkoutPage() {
           <VoiceAssistant
             key={voiceSessionKey}
             active={stage === 'voice-assistant'}
+            speechQueueRef={speechQueueRef}
             onRequestReplay={handleReplayDemo}
             onBack={handleBackToSelect}
             onEnterCameraSetup={handleEnterCameraSetup}
@@ -166,7 +190,7 @@ function SquatWorkoutPage() {
         )}
 
         {stage === 'camera-setup' && (
-          <CameraSetup onBack={handleBackFromCamera} />
+          <CameraSetup speechQueueRef={speechQueueRef} onBack={handleBackFromCamera} />
         )}
         </div>
       </main>

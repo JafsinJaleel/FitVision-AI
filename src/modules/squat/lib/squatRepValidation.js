@@ -10,9 +10,19 @@ import { DEFAULT_SQUAT_FORM_THRESHOLDS } from './squatFormConfig.js'
 
 /**
  * @param {SquatFormRepReport} formReport
- * @param {{ fsmDepthAchieved?: boolean }} [meta]
+ * @param {{ fsmDepthAchieved?: boolean, exerciseValidated?: boolean, depthAchieved?: boolean, exerciseValidationMessage?: string }} [meta]
  */
 export function validateOfficialRep(formReport, meta = {}) {
+  if (meta.exerciseValidated !== true) {
+    return {
+      accepted: false,
+      code: 'exercise_validation',
+      message:
+        meta.exerciseValidationMessage ||
+        'Rep not counted — movement was not verified as a squat.',
+    }
+  }
+
   if (!formReport.trackingAdequate || formReport.cameraRepositionNeeded) {
     return {
       accepted: false,
@@ -21,7 +31,9 @@ export function validateOfficialRep(formReport, meta = {}) {
     }
   }
 
-  if (!formReport.depthReached && meta.fsmDepthAchieved !== true) {
+  const depthOk =
+    formReport.depthReached || meta.depthAchieved === true || meta.fsmDepthAchieved === true
+  if (!depthOk) {
     return {
       accepted: false,
       code: 'depth',
@@ -61,11 +73,22 @@ export function validateOfficialRep(formReport, meta = {}) {
 }
 
 /**
- * Practice reps always record for coaching when tracking is minimally adequate.
+ * Practice reps record only when exercise validation accepted the cycle.
  *
  * @param {SquatFormRepReport} formReport
+ * @param {{ exerciseValidated?: boolean, exerciseValidationMessage?: string }} [meta]
  */
-export function validatePracticeRep(formReport) {
+export function validatePracticeRep(formReport, meta = {}) {
+  if (meta.exerciseValidated !== true) {
+    return {
+      accepted: false,
+      code: 'exercise_validation',
+      message:
+        meta.exerciseValidationMessage ||
+        'Practice rep not counted — movement was not verified as a squat.',
+    }
+  }
+
   if (formReport.cameraRepositionNeeded && !formReport.trackingAdequate) {
     return {
       accepted: false,
